@@ -1,0 +1,272 @@
+/* ============ HOME: destacados ============ */
+async function renderDestacados() {
+  var mount = document.querySelector('.featured-swiper .swiper-wrapper');
+  if (!mount) return;
+  var data = await getProductos();
+  var featured = data.filter(function (p) { return p.nuevo || p.mas_vendido; }).slice(0, 10);
+  if (featured.length < 8) featured = data.slice(0, 10);
+  featured.forEach(function (p) {
+    var slide = document.createElement('div');
+    slide.className = 'swiper-slide';
+    slide.appendChild(buildProductCard(p));
+    mount.appendChild(slide);
+  });
+  initSwipers();
+}
+
+/* ============ CATALOGO ============ */
+var CATALOGO_STATE = {
+  data: [],
+  filtered: [],
+  page: 1,
+  perPage: 12,
+  query: '',
+  marcas: new Set(),
+  categorias: new Set(),
+  familias: new Set(),
+  precioMax: null,
+  sort: 'relevance'
+};
+
+async function initCatalogo() {
+  var grid = document.querySelector('#catalogo-grid');
+  if (!grid) return;
+
+  var data = await getProductos();
+  CATALOGO_STATE.data = data;
+
+  /* Pre-fill from URL params */
+  var params = new URLSearchParams(window.location.search);
+  if (params.get('categoria')) CATALOGO_STATE.categorias.add(params.get('categoria'));
+  if (params.get('marca')) CATALOGO_STATE.marcas.add(params.get('marca'));
+  if (params.get('q')) CATALOGO_STATE.query = params.get('q');
+  if (params.get('tag') === 'nuevos') CATALOGO_STATE._tagNuevos = true;
+  if (params.get('tag') === 'vendidos') CATALOGO_STATE._tagVendidos = true;
+
+  buildFilterOptions(data);
+  bindCatalogoEvents();
+  applyFilters();
+}
+
+function buildFilterOptions(data) {
+  var marcaBox = document.querySelector('#filtro-marcas');
+  var familiaBox = document.querySelector('#filtro-familias');
+  if (!marcaBox || !familiaBox) return;
+
+  var marcas = Array.from(new Set(data.map(function (p) { return p.marca; }))).sort();
+  var familias = Array.from(new Set(data.map(function (p) { return p.familia_olfativa; }))).sort();
+
+  marcaBox.innerHTML = marcas.map(function (m) {
+    var checked = CATALOGO_STATE.marcas.has(m) ? 'checked' : '';
+    return '<div class="form-check"><input class="form-check-input filtro-marca" type="checkbox" value="' + m + '" id="marca-' + slug(m) + '" ' + checked + '>' +
+      '<label class="form-check-label" for="marca-' + slug(m) + '">' + m + '</label></div>';
+  }).join('');
+
+  familiaBox.innerHTML = familias.map(function (f) {
+    return '<div class="form-check"><input class="form-check-input filtro-familia" type="checkbox" value="' + f + '" id="fam-' + slug(f) + '">' +
+      '<label class="form-check-label" for="fam-' + slug(f) + '">' + f + '</label></div>';
+  }).join('');
+
+  document.querySelectorAll('.filtro-categoria').forEach(function (cb) {
+    if (CATALOGO_STATE.categorias.has(cb.value)) cb.checked = true;
+  });
+}
+
+function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-'); }
+
+function bindCatalogoEvents() {
+  var searchInput = document.querySelector('#catalogo-search');
+  if (searchInput) {
+    searchInput.value = CATALOGO_STATE.query;
+    searchInput.addEventListener('input', debounce(function () {
+      CATALOGO_STATE.query = searchInput.value;
+      CATALOGO_STATE.page = 1;
+      applyFilters();
+    }, 200));
+  }
+
+  document.addEventListener('change', function (e) {
+    if (e.target.classList.contains('filtro-marca')) {
+      toggleSetVal(CATALOGO_STATE.marcas, e.target.value, e.target.checked);
+      CATALOGO_STATE.page = 1; applyFilters();
+    }
+    if (e.target.classList.contains('filtro-familia')) {
+      toggleSetVal(CATALOGO_STATE.familias, e.target.value, e.target.checked);
+      CATALOGO_STATE.page = 1; applyFilters();
+    }
+    if (e.target.classList.contains('filtro-categoria')) {
+      toggleSetVal(CATALOGO_STATE.categorias, e.target.value, e.target.checked);
+      CATALOGO_STATE.page = 1; applyFilters();
+    }
+    if (e.target.id === 'filtro-precio') {
+      CATALOGO_STATE.precioMax = Number(e.target.value);
+      document.querySelector('#filtro-precio-label').textContent = formatPrice(e.target.value);
+      CATALOGO_STATE.page = 1; applyFilters();
+    }
+    if (e.target.id === 'orden-select') {
+      CATALOGO_STATE.sort = e.target.value;
+      applyFilters();
+    }
+  });
+
+  var clearBtn = document.querySelector('#filtro-limpiar');
+  if (clearBtn) {
+    clearBtn.addEventListener('click', function () {
+      CATALOGO_STATE.marcas.clear();
+      CATALOGO_STATE.categorias.clear();
+      CATALOGO_STATE.familias.clear();
+      CATALOGO_STATE.precioMax = null;
+      CATALOGO_STATE.query = '';
+      CATALOGO_STATE._tagNuevos = false;
+      CATALOGO_STATE._tagVendidos = false;
+      document.querySelectorAll('.filtro-marca, .filtro-familia, .filtro-categoria').forEach(function (cb) { cb.checked = false; });
+      if (searchInput) searchInput.value = '';
+      var priceEl = document.querySelector('#filtro-precio');
+      if (priceEl) { priceEl.value = priceEl.max; document.querySelector('#filtro-precio-label').textContent = formatPrice(priceEl.max); }
+      CATALOGO_STATE.page = 1;
+      applyFilters();
+    });
+  }
+
+  var loadMore = document.querySelector('#cargar-mas');
+  if (loadMore) {
+    loadMore.addEventListener('click', function () {
+      CATALOGO_STATE.page++;
+      renderGrid();
+    });
+  }
+
+  var filterToggle = document.querySelector('#filtros-toggle-mobile');
+  var filterCard = document.querySelector('.filter-card');
+  if (filterToggle && filterCard) {
+    filterToggle.addEventListener('click', function () { filterCard.classList.toggle('d-block'); });
+  }
+}
+
+function toggleSetVal(set, val, checked) { checked ? set.add(val) : set.delete(val); }
+
+function applyFilters() {
+  var s = CATALOGO_STATE;
+  var q = s.query.trim().toLowerCase();
+
+  var out = s.data.filter(function (p) {
+    if (q && !(p.nombre + ' ' + p.marca + ' ' + p.familia_olfativa).toLowerCase().includes(q)) return false;
+    if (s.marcas.size && !s.marcas.has(p.marca)) return false;
+    if (s.familias.size && !s.familias.has(p.familia_olfativa)) return false;
+    if (s.categorias.size && !s.categorias.has(p.categoria)) return false;
+    if (s.precioMax && p.precio > s.precioMax) return false;
+    if (s._tagNuevos && !p.nuevo) return false;
+    if (s._tagVendidos && !p.mas_vendido) return false;
+    return true;
+  });
+
+  if (s.sort === 'price-asc') out.sort(function (a, b) { return a.precio - b.precio; });
+  else if (s.sort === 'price-desc') out.sort(function (a, b) { return b.precio - a.precio; });
+  else if (s.sort === 'name-asc') out.sort(function (a, b) { return a.nombre.localeCompare(b.nombre); });
+  else if (s.sort === 'nuevos') out.sort(function (a, b) { return (b.nuevo === true) - (a.nuevo === true); });
+
+  s.filtered = out;
+  renderGrid();
+}
+
+function renderGrid() {
+  var grid = document.querySelector('#catalogo-grid');
+  var countEl = document.querySelector('#resultados-count');
+  var loadMoreWrap = document.querySelector('#cargar-mas-wrap');
+  var empty = document.querySelector('#catalogo-empty');
+  if (!grid) return;
+
+  var s = CATALOGO_STATE;
+  var visible = s.filtered.slice(0, s.page * s.perPage);
+
+  grid.innerHTML = '';
+  visible.forEach(function (p) {
+    var col = document.createElement('div');
+    col.className = 'col-6 col-md-4 col-lg-3';
+    col.setAttribute('data-aos', 'fade-up');
+    col.appendChild(buildProductCard(p));
+    grid.appendChild(col);
+  });
+
+  if (countEl) countEl.textContent = s.filtered.length + (s.filtered.length === 1 ? ' resultado' : ' resultados');
+  if (empty) empty.style.display = s.filtered.length ? 'none' : 'block';
+  if (loadMoreWrap) loadMoreWrap.style.display = visible.length < s.filtered.length ? 'block' : 'none';
+
+  if (window.AOS) AOS.refreshHard();
+}
+
+/* ============ PAGINA DE PRODUCTO ============ */
+async function initProductoDetalle() {
+  var mount = document.querySelector('#producto-detalle');
+  if (!mount) return;
+  var params = new URLSearchParams(window.location.search);
+  var id = params.get('id');
+  var data = await getProductos();
+  var p = data.find(function (x) { return x.id === id; }) || data[0];
+  if (!p) return;
+
+  document.title = p.nombre + ' — ' + p.marca + ' | Sweet Arom Perfumería';
+
+  document.querySelector('#pd-gallery-main').innerHTML = bottleIcon(p.categoria);
+  var thumbs = document.querySelector('#pd-thumbs');
+  thumbs.innerHTML = '';
+  for (var i = 0; i < 3; i++) {
+    var t = document.createElement('div');
+    t.className = 'pd-thumb' + (i === 0 ? ' active' : '');
+    t.innerHTML = bottleIcon(p.categoria);
+    t.addEventListener('click', function () {
+      thumbs.querySelectorAll('.pd-thumb').forEach(function (el) { el.classList.remove('active'); });
+      this.classList.add('active');
+    });
+    thumbs.appendChild(t);
+  }
+
+  document.querySelector('#pd-eyebrow').textContent = p.marca + ' · ' + p.categoria;
+  document.querySelector('#pd-nombre').textContent = p.nombre;
+  document.querySelector('#pd-familia').textContent = p.familia_olfativa;
+  document.querySelector('#pd-precio').textContent = formatPrice(p.precio);
+  document.querySelector('#pd-descripcion').textContent = p.descripcion;
+  document.querySelector('#pd-disponibilidad').textContent = p.stock ? 'Disponible' : 'Agotado';
+  document.querySelector('#pd-disponibilidad').style.color = p.stock ? '#3ba55c' : '#c0392b';
+
+  document.querySelector('#pd-nota-salida').textContent = p.notas_salida;
+  document.querySelector('#pd-nota-media').textContent = p.notas_medias;
+  document.querySelector('#pd-nota-fondo').textContent = p.notas_fondo;
+
+  document.querySelector('#pd-duracion .v').textContent = p.duracion;
+  document.querySelector('#pd-proyeccion .v').textContent = p.proyeccion;
+  document.querySelector('#pd-temporada .v').textContent = p.temporada;
+  document.querySelector('#pd-ocasion .v').textContent = p.ocasion;
+
+  var waBtn = document.querySelector('#pd-whatsapp');
+  waBtn.href = whatsappLink(p.nombre);
+  var buyBtn = document.querySelector('#pd-comprar');
+  if (buyBtn) buyBtn.href = whatsappLink(p.nombre);
+
+  var crumb = document.querySelector('#pd-breadcrumb-nombre');
+  if (crumb) crumb.textContent = p.nombre;
+
+  /* Relacionados: misma familia o marca */
+  var relatedMount = document.querySelector('.related-swiper .swiper-wrapper');
+  if (relatedMount) {
+    var related = data.filter(function (x) {
+      return x.id !== p.id && (x.marca === p.marca || x.familia_olfativa === p.familia_olfativa);
+    }).slice(0, 8);
+    if (related.length < 4) {
+      related = data.filter(function (x) { return x.id !== p.id; }).slice(0, 8);
+    }
+    related.forEach(function (r) {
+      var slide = document.createElement('div');
+      slide.className = 'swiper-slide';
+      slide.appendChild(buildProductCard(r));
+      relatedMount.appendChild(slide);
+    });
+    initSwipers();
+  }
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+  renderDestacados();
+  initCatalogo();
+  initProductoDetalle();
+});

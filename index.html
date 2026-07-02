@@ -1,0 +1,226 @@
+document.addEventListener('DOMContentLoaded', function () {
+
+  /* AOS */
+  if (window.AOS) { AOS.init({ duration: 800, once: true, offset: 60, easing: 'ease-out-cubic' }); }
+
+  /* Header scroll state */
+  var header = document.querySelector('.site-header');
+  function onScroll() {
+    if (!header) return;
+    header.classList.toggle('scrolled', window.scrollY > 30);
+    var backTop = document.querySelector('.fab-top');
+    if (backTop) backTop.classList.toggle('show', window.scrollY > 500);
+  }
+  window.addEventListener('scroll', onScroll);
+  onScroll();
+
+  /* Mobile nav toggle */
+  var burger = document.querySelector('.burger');
+  var nav = document.querySelector('.main-nav');
+  if (burger && nav) {
+    burger.addEventListener('click', function () {
+      nav.classList.toggle('open');
+      burger.innerHTML = nav.classList.contains('open')
+        ? '<i class="fa-solid fa-xmark"></i>'
+        : '<i class="fa-solid fa-bars"></i>';
+    });
+    nav.querySelectorAll('a').forEach(function (a) {
+      a.addEventListener('click', function () {
+        nav.classList.remove('open');
+        burger.innerHTML = '<i class="fa-solid fa-bars"></i>';
+      });
+    });
+  }
+
+  /* Back to top */
+  var backTop = document.querySelector('.fab-top');
+  if (backTop) {
+    backTop.addEventListener('click', function () {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
+
+  /* Theme toggle (dark mode) */
+  var themeToggle = document.querySelector('.theme-toggle');
+  var savedTheme = localStorage.getItem('sweetarom-theme');
+  if (savedTheme === 'dark') {
+    document.documentElement.setAttribute('data-theme', 'dark');
+    if (themeToggle) themeToggle.innerHTML = '<i class="fa-solid fa-sun"></i>';
+  }
+  if (themeToggle) {
+    themeToggle.addEventListener('click', function () {
+      var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      if (isDark) {
+        document.documentElement.removeAttribute('data-theme');
+        localStorage.setItem('sweetarom-theme', 'light');
+        themeToggle.innerHTML = '<i class="fa-solid fa-moon"></i>';
+      } else {
+        document.documentElement.setAttribute('data-theme', 'dark');
+        localStorage.setItem('sweetarom-theme', 'dark');
+        themeToggle.innerHTML = '<i class="fa-solid fa-sun"></i>';
+      }
+    });
+  }
+
+  /* Search overlay */
+  var searchBtn = document.querySelector('.search-open');
+  var searchOverlay = document.querySelector('.search-overlay');
+  var searchClose = document.querySelector('.search-close');
+  var searchInput = document.querySelector('.search-overlay input');
+  var searchResults = document.querySelector('.search-results');
+
+  if (searchBtn && searchOverlay) {
+    searchBtn.addEventListener('click', function () {
+      searchOverlay.classList.add('open');
+      setTimeout(function () { searchInput && searchInput.focus(); }, 300);
+    });
+  }
+  if (searchClose) {
+    searchClose.addEventListener('click', function () { searchOverlay.classList.remove('open'); });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && searchOverlay) searchOverlay.classList.remove('open');
+  });
+
+  if (searchInput) {
+    searchInput.addEventListener('input', debounce(async function () {
+      var q = searchInput.value.trim().toLowerCase();
+      searchResults.innerHTML = '';
+      if (q.length < 2) return;
+      var data = await getProductos();
+      var matches = data.filter(function (p) {
+        return (p.nombre + ' ' + p.marca + ' ' + p.familia_olfativa + ' ' + p.categoria)
+          .toLowerCase().includes(q);
+      }).slice(0, 8);
+      if (!matches.length) {
+        searchResults.innerHTML = '<p style="color:#8b8394;padding:12px 6px;">No se encontraron resultados para "' + q + '"</p>';
+        return;
+      }
+      matches.forEach(function (p) {
+        var a = document.createElement('a');
+        a.href = 'producto.html?id=' + p.id;
+        a.innerHTML = '<span>' + p.nombre + ' — <em style="opacity:.7">' + p.marca + '</em></span><span>' + formatPrice(p.precio) + '</span>';
+        searchResults.appendChild(a);
+      });
+    }, 250));
+  }
+
+  /* Animated counters */
+  var counters = document.querySelectorAll('[data-counter]');
+  if (counters.length) {
+    var obs = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          animateCounter(entry.target);
+          obs.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.4 });
+    counters.forEach(function (c) { obs.observe(c); });
+  }
+
+  function animateCounter(el) {
+    var target = parseInt(el.getAttribute('data-counter'), 10);
+    var duration = 1800;
+    var start = null;
+    function step(ts) {
+      if (!start) start = ts;
+      var progress = Math.min((ts - start) / duration, 1);
+      var eased = 1 - Math.pow(1 - progress, 3);
+      el.textContent = Math.floor(eased * target).toLocaleString('es-CO');
+      if (progress < 1) requestAnimationFrame(step);
+      else el.textContent = target.toLocaleString('es-CO') + '+';
+    }
+    requestAnimationFrame(step);
+  }
+
+  /* Bootstrap tooltips off, but init swipers if present */
+  initSwipers();
+});
+
+function debounce(fn, wait) {
+  var t;
+  return function () {
+    clearTimeout(t);
+    var args = arguments;
+    t = setTimeout(function () { fn.apply(null, args); }, wait);
+  };
+}
+
+function formatPrice(v) {
+  return '$' + Number(v).toLocaleString('es-CO') + ' COP';
+}
+
+function whatsappLink(nombre) {
+  var msg = 'Hola.\nEstoy interesado en este perfume:\n' + nombre;
+  return 'https://wa.me/573234567941?text=' + encodeURIComponent(msg);
+}
+
+var _productosCache = null;
+async function getProductos() {
+  if (_productosCache) return _productosCache;
+  var base = document.body.getAttribute('data-base') || '';
+  var res = await fetch(base + 'data/productos.json');
+  _productosCache = await res.json();
+  return _productosCache;
+}
+
+function initSwipers() {
+  if (!window.Swiper) return;
+
+  if (document.querySelector('.banner-swiper')) {
+    new Swiper('.banner-swiper', {
+      loop: true,
+      autoplay: { delay: 3200, disableOnInteraction: false },
+      allowTouchMove: false,
+    });
+  }
+  if (document.querySelector('.brands-swiper')) {
+    new Swiper('.brands-swiper', {
+      loop: true,
+      slidesPerView: 3,
+      spaceBetween: 40,
+      speed: 4500,
+      autoplay: { delay: 1, disableOnInteraction: false },
+      freeMode: true,
+      allowTouchMove: false,
+      breakpoints: {
+        576: { slidesPerView: 4 },
+        992: { slidesPerView: 6 }
+      }
+    });
+  }
+  if (document.querySelector('.testi-swiper')) {
+    new Swiper('.testi-swiper', {
+      loop: true,
+      slidesPerView: 1,
+      spaceBetween: 24,
+      autoplay: { delay: 5000, disableOnInteraction: false },
+      pagination: { el: '.testi-swiper .swiper-pagination', clickable: true },
+      breakpoints: { 768: { slidesPerView: 2 }, 1200: { slidesPerView: 3 } }
+    });
+  }
+  if (document.querySelector('.featured-swiper')) {
+    new Swiper('.featured-swiper', {
+      slidesPerView: 1.15,
+      spaceBetween: 20,
+      navigation: { nextEl: '.featured-next', prevEl: '.featured-prev' },
+      breakpoints: {
+        576: { slidesPerView: 2.2 },
+        992: { slidesPerView: 3.2 },
+        1200: { slidesPerView: 4 }
+      }
+    });
+  }
+  if (document.querySelector('.related-swiper')) {
+    new Swiper('.related-swiper', {
+      slidesPerView: 1.2,
+      spaceBetween: 20,
+      navigation: { nextEl: '.related-next', prevEl: '.related-prev' },
+      breakpoints: {
+        576: { slidesPerView: 2.2 },
+        992: { slidesPerView: 4 }
+      }
+    });
+  }
+}

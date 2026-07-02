@@ -1,0 +1,25 @@
+function buildProductCard(p) {
+  var col = document.createElement('div');
+  var badges = '';
+  if (p.nuevo) badges += '<span class="badge-pill badge-new">Nuevo</span>';
+  if (p.mas_vendido) badges += '<span class="badge-pill badge-best">Más vendido</span>';
+
+  col.className = 'product-card';
+  col.innerHTML =
+    '<div class="product-media">' +
+      '<div class="product-badges">' + badges + '</div>' +
+      bottleIcon(p.categoria) +
+      '<a href="producto.html?id=' + p.id + '" class="product-quickview" title="Ver detalles"><i class="fa-solid fa-eye"></i></a>' +
+    '</div>' +
+    '<div class="product-info">' +
+      '<span class="brand">' + p.marca + '</span>' +
+      '<h4>' + p.nombre + '</h4>' +
+      '<span class="familia">' + p.familia_olfativa + '</span>' +
+      '<span class="price">' + formatPrice(p.precio) + '</span>' +
+      '<div class="product-actions">' +
+        '<a href="' + whatsappLink(p.nombre) + '" target="_blank" rel="noopener" class="btn-whatsapp btn-sm-pill"><i class="fa-brands fa-whatsapp"></i> Comprar</a>' +
+        '<a href="producto.html?id=' + p.id + '" class="btn-outline-gold btn-sm-pill">Detalles</a>' +
+      '</div>' +
+    '</div>';
+  return col;
+}
